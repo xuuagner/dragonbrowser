@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Dragon Roaster 2</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #141418;
+    color: #f4f4f0;
+    font-family: "Courier New", Courier, monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  #game-wrapper {
+    width: 100%;
+    max-width: 960px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  #top-bar {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 14px;
+    letter-spacing: 1px;
+    color: #cfcfc8;
+  }
+  #top-bar button {
+    background: #26262e;
+    color: #f4f4f0;
+    border: 2px solid #555563;
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  #top-bar button:hover {
+    background: #363642;
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 900 / 380;
+    background: #f7f7f2;
+    border: 3px solid #3c3c46;
+    border-radius: 8px;
+    image-rendering: pixelated;
+    display: block;
+    touch-action: none;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+  #controls-hint {
+    font-size: 13px;
+    color: #a8a8b3;
+    text-align: center;
+  }
+  #touch-controls {
+    display: none;
+    width: 100%;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 4px;
+  }
+  .touch-group {
+    display: flex;
+    gap: 10px;
+  }
+  .touch-btn {
+    background: #272730;
+    color: #f4f4f0;
+    border: 2px solid #666675;
+    border-radius: 8px;
+    padding: 14px 22px;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: bold;
+    touch-action: none;
+  }
+  .touch-btn:active, .touch-btn.active {
+    background: #d9534f;
+    border-color: #ff9966;
+  }
+  @media (pointer: coarse), (max-width: 768px) {
+    #touch-controls {
+      display: flex;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="game-wrapper">
+  <!-- Top HUD Header -->
+  <div id="top-bar">
+    <span>DRAGON ROASTER II</span>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <span id="stage-readout">STAGE 1</span>
+      <button id="sfx-btn" type="button">SFX: ON</button>
+    </div>
+  </div>
+
+  <!-- Main 900x380 Pixel-Art Canvas -->
+  <canvas id="gameCanvas" width="900" height="380"></canvas>
+
+  <!-- Desktop Control Legend -->
+  <div id="controls-hint">
+    [W / UP] Rise Fast &nbsp;|&nbsp; [S / DOWN] Dive Fast &nbsp;|&nbsp; [SPACE / CLICK] Breathe Fire
+  </div>
+
+  <!-- Mobile / Tablet Touch Controls -->
+  <div id="touch-controls">
+    <div class="touch-group">
+      <button class="touch-btn" id="btn-up" type="button">UP</button>
+      <button class="touch-btn" id="btn-down" type="button">DOWN</button>
+    </div>
+    <div class="touch-group">
+      <button class="touch-btn" id="btn-fire" type="button">FIRE</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  const sfxBtn = document.getElementById("sfx-btn");
+  const stageReadout = document.getElementById("stage-readout");
+
+  const W = canvas.width;
+  const H = canvas.height;
+  const GROUND_Y = H - 46;
+
+  // Safe localStorage wrapper for sandboxed iframes & local files
+  function loadHighScore() {
+    try {
+      return Number(localStorage.getItem("dragonRoaster2High") || 0);
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function saveHighScore(val) {
+    try {
+      localStorage.setItem("dragonRoaster2High", String(val));
+    } catch (e) {
+      // Ignore storage restrictions in sandboxed previews
+    }
+  }
+
+  // Procedural 8-Bit Web Audio Synthesizer
+  let audioCtx = null;
+  let sfxEnabled = true;
+
+  function ensureAudio() {
+    if (!audioCtx && sfxEnabled) {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (AudioContext) {
+        try {
+          audioCtx = new AudioContext();
+        } catch (e) {
+          audioCtx = null;
+        }
+      }
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playTone(freq, type, duration, vol = 0.08, slideTo = null) {
+    if (!sfxEnabled) return;
+    ensureAudio();
+    if (!audioCtx) return;
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+      }
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    } catch (e) {
+      // Fail silently if audio context is blocked
+    }
+  }
+
+  sfxBtn.addEventListener("click", () => {
+    sfxEnabled = !sfxEnabled;
+    sfxBtn.textContent = sfxEnabled ? "SFX: ON" : "SFX: OFF";
+    if (sfxEnabled) playTone(520, "square", 0.08, 0.06);
+  });
+
+  // Keyboard & Pointer Input State
+  const keys = { up: false, down: false, fire: false };
+
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowUp", "ArrowDown", "Space", " "].includes(e.key)) {
+      e.preventDefault();
+    }
+    if (e.key === "w" || e.key === "W" || e.key === "ArrowUp") keys.up = true;
+    if (e.key === "s" || e.key === "S" || e.key === "ArrowDown") keys.down = true;
+    if (e.key === " " || e.code === "Space") {
+      keys.fire = true;
+      if (state.mode !== "PLAYING") startOrRestart();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.key === "w" || e.key === "W" || e.key === "ArrowUp") keys.up = false;
+    if (e.key === "s" || e.key === "S" || e.key === "ArrowDown") keys.down = false;
+    if (e.key === " " || e.code === "Space") keys.fire = false;
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    ensureAudio();
+    if (state.mode !== "PLAYING") {
+      startOrRestart();
+      return;
+    }
+    keys.fire = true;
+  });
+
+  window.addEventListener("pointerup", () => {
+    keys.fire = false;
+  });
+
+  function bindTouchBtn(id, prop) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      ensureAudio();
+      if (state.mode !== "PLAYING" && prop === "fire") {
+        startOrRestart();
+        return;
+      }
+      keys[prop] = true;
+      el.classList.add("active");
+    });
+    const release = (e) => {
+      e.preventDefault();
+      keys[prop] = false;
+      el.classList.remove("active");
+    };
+    el.addEventListener("pointerup", release);
+    el.addEventListener("pointercancel", release);
+    el.addEventListener("pointerleave", release);
+  }
+
+  bindTouchBtn("btn-up", "up");
+  bindTouchBtn("btn-down", "down");
+  bindTouchBtn("btn-fire", "fire");
+
+  // Master Game State
+  const state = {
+    mode: "TITLE", // TITLE, PLAYING, GAMEOVER
+    score: 0,
+    highScore: loadHighScore(),
+    combo: 1,
+    comboTimer: 0,
+    stage: 1,
+    phase: "SCROLL", // SCROLL, SHOWDOWN
+    stageDistance: 0,
+    stageTargetDistance: 1400,
+    bannerTimer: 0,
+    bannerText: "",
+    night: false,
+    shake: 0,
+    scrollSpeed: 230,
+    groundOffset: 0,
+    spawnTimer: 0,
+    fireTick: 0
+  };
+
+  // Dragon Entity: Slower horizontal cruise, high-acceleration vertical rise/dive
+  const dragon = {
+    x: 130,
+    y: 95,
+    vy: 0,
+    vxPatrol: 185,
+    facing: 1, // 1 = right, -1 = left
+    w: 58,
+    h: 30,
+    minY: 32,
+    maxY: GROUND_Y - 46,
+    accelY: 2600,
+    maxVy: 520,
+    wingTimer: 0
+  };
+
+  let obstacles = [];
+  let targets = [];
+  let enemies = [];
+  let projectiles = [];
+  let particles = [];
+  let floatingTexts = [];
+  let clouds = [];
+
+  function initClouds() {
+    clouds = [];
+    for (let i = 0; i < 6; i++) {
+      clouds.push({
+        x: Math.random() * W,
+        y: 25 + Math.random() * 110,
+        w: 50 + Math.random() * 55,
+        speed: 18 + Math.random() * 20
+      });
+    }
+  }
+
+  function resetGame() {
+    state.mode = "PLAYING";
+    state.score = 0;
+    state.combo = 1;
+    state.comboTimer = 0;
+    state.stage = 1;
+    state.phase = "SCROLL";
+    state.stageDistance = 0;
+    state.stageTargetDistance = 1400;
+    state.bannerTimer = 2.0;
+    state.bannerText = "STAGE 1: GREEN VALLEY";
+    state.night = false;
+    state.shake = 0;
+    state.scrollSpeed = 230;
+    state.spawnTimer = 0.6;
+
+    dragon.x = 130;
+    dragon.y = 95;
+    dragon.vy = 0;
+    dragon.facing = 1;
+
+    obstacles = [];
+    targets = [];
+    enemies = [];
+    projectiles = [];
+    particles = [];
+    floatingTexts = [];
+    initClouds();
+    updateHud();
+  }
+
+  function startOrRestart() {
+    ensureAudio();
+    resetGame();
+    playTone(330, "square", 0.1, 0.07, 660);
+  }
+
+  function updateHud() {
+    stageReadout.textContent =
+      state.phase === "SHOWDOWN"
+        ? `STAGE ${state.stage} [SHOWDOWN]`
+        : `STAGE ${state.stage}`;
+  }
+
+  function addFloatingText(x, y, text, color = "#ff9933") {
+    floatingTexts.push({ x, y, text, color, life: 0.9 });
+  }
+
+  function spawnParticles(x, y, count, colors, speed = 130) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 25 + Math.random() * speed;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd - 30,
+        size: 3 + Math.floor(Math.random() * 4),
+        color: colors[Math.floor(Math.random() * colors.length)],
+        life: 0.35 + Math.random() * 0.4
+      });
+    }
+  }
+
+  // Spawns short ground obstacles (~40-56 px tall), grazing cows/villagers, and scout foes
+  function spawnScrollWave() {
+    const r = Math.random();
+    if (r < 0.45) {
+      const types = ["tower", "steeple", "pine"];
+      const type = types[Math.floor(Math.random() * types.length)];
+      let w = 34;
+      let h = 44;
+      if (type === "tower") {
+        w = 36;
+        h = 46 + Math.floor(Math.random() * 10);
+      } else if (type === "steeple") {
+        w = 30;
+        h = 48 + Math.floor(Math.random() * 8);
+      } else {
+        w = 28;
+        h = 40 + Math.floor(Math.random() * 10);
+      }
+      obstacles.push({
+        type,
+        x: W + 30,
+        y: GROUND_Y - h,
+        w,
+        h
+      });
+    } else if (r < 0.82) {
+      const count = 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < count; i++) {
+        const isCow = Math.random() < 0.55;
+        targets.push({
+          type: isCow ? "cow" : "villager",
+          x: W + 30 + i * 38,
+          y: GROUND_Y - (isCow ? 18 : 20),
+          w: isCow ? 26 : 14,
+          h: isCow ? 18 : 20,
+          dir: Math.random() < 0.5 ? -1 : 1,
+          speed: isCow ? 20 : 48
+        });
+      }
+    } else {
+      spawnEnemy(W + 30, state.stage >= 2 && Math.random() < 0.3 ? "wyvern" : "archer");
+    }
+  }
+
+  function spawnEnemy(x, type) {
+    const stageScale = 1 + (state.stage - 1) * 0.25;
+    if (type === "knight") {
+      enemies.push({
+        type: "knight",
+        x,
+        y: GROUND_Y - 26,
+        w: 22,
+        h: 26,
+        hp: Math.round(35 * stageScale),
+        maxHp: Math.round(35 * stageScale),
+        vx: (Math.random() < 0.5 ? -1 : 1) * 75,
+        cooldown: 1.5,
+        points: 150
+      });
+    } else if (type === "archer") {
+      enemies.push({
+        type: "archer",
+        x,
+        y: GROUND_Y - 24,
+        w: 18,
+        h: 24,
+        hp: Math.round(22 * stageScale),
+        maxHp: Math.round(22 * stageScale),
+        vx: (Math.random() < 0.5 ? -1 : 1) * 45,
+        cooldown: 1.2 + Math.random() * 1.1,
+        points: 120
+      });
+    } else if (type === "wizard") {
+      enemies.push({
+        type: "wizard",
+        x,
+        y: GROUND_Y - 26,
+        w: 20,
+        h: 26,
+        hp: Math.round(28 * stageScale),
+        maxHp: Math.round(28 * stageScale),
+        vx: (Math.random() < 0.5 ? -1 : 1) * 35,
+        cooldown: 1.6 + Math.random() * 1.0,
+        points: 180
+      });
+    } else if (type === "ballista") {
+      enemies.push({
+        type: "ballista",
+        x,
+        y: GROUND_Y - 24,
+        w: 36,
+        h: 24,
+        hp: Math.round(50 * stageScale),
+        maxHp: Math.round(50 * stageScale),
+        vx: 0,
+        cooldown: 2.0 + Math.random() * 1.0,
+        points: 250
+      });
+    } else if (type === "wyvern") {
+      enemies.push({
+        type: "wyvern",
+        x,
+        y: 65 + Math.random() * 90,
+        w: 38,
+        h: 22,
+        hp: Math.round(32 * stageScale),
+        maxHp: Math.round(32 * stageScale),
+        vx: (Math.random() < 0.5 ? -1 : 1) * 125,
+        bobPhase: Math.random() * Math.PI * 2,
+        cooldown: 1.8,
+        points: 220
+      });
+    }
+  }
+
+  // Locks camera scrolling and spawns the stage's enemy wave
+  function beginStageShowdown() {
+    state.phase = "SHOWDOWN";
+    state.bannerTimer = 2.2;
+    state.bannerText = `STAGE ${state.stage} SHOWDOWN! CLEAR ALL FOES!`;
+    obstacles = [];
+    updateHud();
+    playTone(220, "sawtooth", 0.25, 0.08, 440);
+
+    const s = state.stage;
+    spawnEnemy(W - 140, "knight");
+    spawnEnemy(W - 260, "archer");
+    if (s >= 1) spawnEnemy(W - 420, "wizard");
+    if (s >= 2) {
+      spawnEnemy(W - 190, "ballista");
+      spawnEnemy(W - 120, "wyvern");
+    }
+    if (s >= 3) {
+      spawnEnemy(180, "knight");
+      spawnEnemy(320, "archer");
+      spawnEnemy(W - 320, "wyvern");
+    }
+    targets.push({
+      type: "villager",
+      x: W - 90,
+      y: GROUND_Y - 20,
+      w: 14,
+      h: 20,
+      dir: -1,
+      speed: 65
+    });
+  }
+
+  function advanceToNextStage() {
+    state.stage += 1;
+    state.phase = "SCROLL";
+    state.stageDistance = 0;
+    state.stageTargetDistance = 1400 + (state.stage - 1) * 350;
+    state.night = state.stage % 2 === 0;
+    state.bannerTimer = 2.4;
+    state.bannerText = `STAGE ${state.stage} - ${state.night ? "MOONLIT SIEGE" : "SUNLIT KINGDOM"}`;
+
+    dragon.facing = 1;
+    dragon.x = 130;
+
+    const bonus = state.stage * 300;
+    state.score += bonus;
+    addFloatingText(dragon.x + 20, dragon.y - 10, `STAGE CLEAR +${bonus}!`, "#55ff88");
+    playTone(440, "square", 0.12, 0.08, 880);
+    updateHud();
+  }
+
+  function triggerGameOver() {
+    if (state.mode === "GAMEOVER") return;
+    state.mode = "GAMEOVER";
+    state.shake = 12;
+    if (state.score > state.highScore) {
+      state.highScore = Math.floor(state.score);
+      saveHighScore(state.highScore);
+    }
+    spawnParticles(dragon.x + 25, dragon.y + 15, 28, ["#ff4422", "#ffaa22", "#ffffff"], 180);
+    playTone(180, "sawtooth", 0.35, 0.1, 55);
+  }
+
+  function rectsOverlap(a, b) {
+    return (
+      a.x < b.x + b.w &&
+      a.x + a.w > b.x &&
+      a.y < b.y + b.h &&
+      a.y + a.h > b.y
+    );
+  }
+
+  function update(dt) {
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 35);
+    if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - dt);
+
+    const cloudFactor = state.phase === "SHOWDOWN" ? 0.25 : 1;
+    for (const c of clouds) {
+      c.x -= c.speed * cloudFactor * dt;
+      if (c.x + c.w < 0) c.x = W + 20;
+    }
+
+    if (state.mode !== "PLAYING") return;
+
+    if (state.combo > 1) {
+      state.comboTimer -= dt;
+      if (state.comboTimer <= 0) state.combo = 1;
+    }
+
+    // Snappy Vertical Movement
+    if (keys.up && !keys.down) {
+      dragon.vy -= dragon.accelY * dt;
+    } else if (keys.down && !keys.up) {
+      dragon.vy += dragon.accelY * dt;
+    } else {
+      dragon.vy *= Math.pow(0.0005, dt);
+      if (Math.abs(dragon.vy) < 8) dragon.vy = 0;
+    }
+    dragon.vy = Math.max(-dragon.maxVy, Math.min(dragon.maxVy, dragon.vy));
+    dragon.y += dragon.vy * dt;
+
+    if (dragon.y < dragon.minY) {
+      dragon.y = dragon.minY;
+      dragon.vy = 0;
+    }
+    if (dragon.y > dragon.maxY) {
+      dragon.y = dragon.maxY;
+      dragon.vy = 0;
+    }
+
+    dragon.wingTimer += dt * 11;
+
+    // Horizontal Movement: SCROLL vs Locked SHOWDOWN Patrol & Flip
+    if (state.phase === "SCROLL") {
+      dragon.facing = 1;
+      dragon.x += (130 - dragon.x) * Math.min(1, dt * 6);
+
+      const speed = state.scrollSpeed + (state.stage - 1) * 18;
+      state.groundOffset = (state.groundOffset + speed * dt) % 48;
+      state.stageDistance += speed * dt;
+      state.score += dt * 12;
+
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0) {
+        spawnScrollWave();
+        state.spawnTimer = Math.max(0.85, 1.55 - state.stage * 0.08 + Math.random() * 0.5);
+      }
+
+      if (state.stageDistance >= state.stageTargetDistance) {
+        beginStageShowdown();
+      }
+    } else if (state.phase === "SHOWDOWN") {
+      const patrolSpeed = dragon.vxPatrol + (state.stage - 1) * 14;
+      dragon.x += dragon.facing * patrolSpeed * dt;
+
+      if (dragon.facing === 1 && dragon.x + dragon.w >= W - 36) {
+        dragon.x = W - 36 - dragon.w;
+        dragon.facing = -1;
+        playTone(300, "triangle", 0.06, 0.04);
+      } else if (dragon.facing === -1 && dragon.x <= 36) {
+        dragon.x = 36;
+        dragon.facing = 1;
+        playTone(300, "triangle", 0.06, 0.04);
+      }
+
+      if (enemies.length === 0) {
+        advanceToNextStage();
+      }
+    }
+
+    // Fire Breath Cone
+    if (keys.fire) {
+      state.fireTick += dt;
+      if (state.fireTick >= 0.045) {
+        state.fireTick = 0;
+        playTone(130 + Math.random() * 50, "sawtooth", 0.06, 0.03, 70);
+      }
+
+      const mouthX = dragon.facing === 1 ? dragon.x + dragon.w - 4 : dragon.x + 4;
+      const mouthY = dragon.y + 18;
+
+      for (let i = 0; i < 3; i++) {
+        const spread = (Math.random() - 0.5) * 0.45;
+        const baseAngle = dragon.facing === 1 ? Math.PI * 0.34 : Math.PI * 0.66;
+        const angle = baseAngle + spread;
+        const spd = 250 + Math.random() * 140;
+        particles.push({
+          x: mouthX,
+          y: mouthY,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          size: 5 + Math.floor(Math.random() * 5),
+          color: ["#fff275", "#ff9922", "#ff4411"][Math.floor(Math.random() * 3)],
+          life: 0.36 + Math.random() * 0.14
+        });
+      }
+
+      const flameBoxes = [];
+      for (let step = 1; step <= 4; step++) {
+        const reachX = dragon.facing * step * 34;
+        const reachY = step * 44;
+        const boxSize = 24 + step * 8;
+        flameBoxes.push({
+          x: mouthX + reachX - boxSize / 2,
+          y: mouthY + reachY - boxSize / 2,
+          w: boxSize,
+          h: boxSize
+        });
+      }
+
+      // Roast Cows & Villagers
+      for (let i = targets.length - 1; i >= 0; i--) {
+        const t = targets[i];
+        if (flameBoxes.some((fb) => rectsOverlap(fb, t))) {
+          const pts = (t.type === "cow" ? 100 : 75) * state.combo;
+          state.score += pts;
+          state.combo = Math.min(10, state.combo + 1);
+          state.comboTimer = 2.6;
+          addFloatingText(t.x, t.y - 8, `+${pts} (x${state.combo})`, "#ffbb33");
+          spawnParticles(t.x + t.w / 2, t.y + t.h / 2, 12, ["#ff5511", "#ffaa22", "#444444"], 110);
+          playTone(t.type === "cow" ? 190 : 420, "square", 0.12, 0.06, 95);
+          targets.splice(i, 1);
+        }
+      }
+
+      // Burn Enemies
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const en = enemies[i];
+        if (flameBoxes.some((fb) => rectsOverlap(fb, en))) {
+          en.hp -= 95 * dt;
+          if (Math.random() < 0.35) {
+            spawnParticles(en.x + en.w / 2, en.y + 8, 2, ["#ff6611", "#ffcc33"], 70);
+          }
+          if (en.hp <= 0) {
+            const pts = en.points * state.combo;
+            state.score += pts;
+            state.combo = Math.min(10, state.combo + 1);
+            state.comboTimer = 2.8;
+            addFloatingText(en.x, en.y - 12, `+${pts}`, "#ff6644");
+            spawnParticles(en.x + en.w / 2, en.y + en.h / 2, 18, ["#ff4411", "#ffbb22", "#333333"], 150);
+            playTone(260, "sawtooth", 0.16, 0.07, 80);
+            enemies.splice(i, 1);
+          }
+        }
+      }
+
+      // Incinerate burnable projectiles mid-air
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        if (p.burnable && flameBoxes.some((fb) => rectsOverlap(fb, p))) {
+          spawnParticles(p.x, p.y, 6, ["#ffaa22", "#ffffff"], 80);
+          state.score += 25;
+          projectiles.splice(i, 1);
+        }
+      }
+    }
+
+    // Update Obstacles
+    const scrollDelta = state.phase === "SCROLL" ? (state.scrollSpeed + (state.stage - 1) * 18) * dt : 0;
+    const dragonHitbox = {
+      x: dragon.x + 10,
+      y: dragon.y + 6,
+      w: dragon.w - 20,
+      h: dragon.h - 10
+    };
+
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const ob = obstacles[i];
+      ob.x -= scrollDelta;
+      if (rectsOverlap(dragonHitbox, ob)) {
+        triggerGameOver();
+        return;
+      }
+      if (ob.x + ob.w < -40) obstacles.splice(i, 1);
+    }
+
+    // Update Targets
+    for (let i = targets.length - 1; i >= 0; i--) {
+      const t = targets[i];
+      t.x -= scrollDelta;
+      t.x += t.dir * t.speed * dt;
+      if (state.phase === "SHOWDOWN") {
+        if (t.x < 24) { t.x = 24; t.dir = 1; }
+        if (t.x + t.w > W - 24) { t.x = W - 24 - t.w; t.dir = -1; }
+      } else if (t.x + t.w < -50) {
+        targets.splice(i, 1);
+      }
+    }
+
+    // Update Enemies
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const en = enemies[i];
+      en.x -= scrollDelta;
+
+      if (en.type === "wyvern") {
+        en.bobPhase += dt * 4;
+        en.x += en.vx * dt;
+        en.y += Math.sin(en.bobPhase) * 35 * dt;
+        if (en.x < 30) { en.x = 30; en.vx = Math.abs(en.vx); }
+        if (en.x + en.w > W - 30) { en.x = W - 30 - en.w; en.vx = -Math.abs(en.vx); }
+
+        if (rectsOverlap(dragonHitbox, en)) {
+          triggerGameOver();
+          return;
+        }
+      } else {
+        if (en.type === "knight") {
+          const targetX = dragon.x + dragon.w / 2;
+          en.vx = targetX > en.x ? 82 : -82;
+        }
+        en.x += en.vx * dt;
+        if (state.phase === "SHOWDOWN") {
+          if (en.x < 24) { en.x = 24; en.vx = Math.abs(en.vx); }
+          if (en.x + en.w > W - 24) { en.x = W - 24 - en.w; en.vx = -Math.abs(en.vx); }
+        }
+      }
+
+      en.cooldown -= dt;
+      if (en.cooldown <= 0 && en.x > 10 && en.x < W - 10) {
+        const dx = (dragon.x + dragon.w / 2) - (en.x + en.w / 2);
+        const dy = (dragon.y + dragon.h / 2) - en.y;
+        const dist = Math.hypot(dx, dy) || 1;
+
+        if (en.type === "archer" || en.type === "wyvern") {
+          en.cooldown = 1.9 + Math.random() * 0.9;
+          const spd = 250;
+          projectiles.push({
+            type: "arrow",
+            x: en.x + en.w / 2,
+            y: en.y,
+            vx: (dx / dist) * spd,
+            vy: (dy / dist) * spd,
+            w: 10,
+            h: 10,
+            burnable: true
+          });
+          playTone(540, "triangle", 0.07, 0.03, 320);
+        } else if (en.type === "wizard") {
+          en.cooldown = 2.3 + Math.random() * 0.9;
+          const spd = 205;
+          projectiles.push({
+            type: "orb",
+            x: en.x + en.w / 2,
+            y: en.y - 4,
+            vx: (dx / dist) * spd,
+            vy: (dy / dist) * spd,
+            w: 12,
+            h: 12,
+            burnable: true
+          });
+          playTone(680, "sine", 0.12, 0.04, 420);
+        } else if (en.type === "ballista") {
+          en.cooldown = 2.7 + Math.random() * 0.8;
+          const flightTime = 1.15;
+          projectiles.push({
+            type: "boulder",
+            x: en.x + en.w / 2,
+            y: en.y - 6,
+            vx: dx / flightTime,
+            vy: (dy - 0.5 * 340 * flightTime * flightTime) / flightTime,
+            gravity: 340,
+            w: 14,
+            h: 14,
+            burnable: false
+          });
+          playTone(140, "square", 0.14, 0.05, 80);
+        }
+      }
+
+      if (state.phase === "SCROLL" && en.x + en.w < -60) {
+        enemies.splice(i, 1);
+      }
+    }
+
+    // Update Projectiles
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const p = projectiles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.gravity) p.vy += p.gravity * dt;
+
+      if (rectsOverlap(dragonHitbox, p)) {
+        triggerGameOver();
+        return;
+      }
+      if (p.x < -30 || p.x > W + 30 || p.y < -30 || p.y > GROUND_Y + 10) {
+        projectiles.splice(i, 1);
+      }
+    }
+
+    // Update Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update Floating Texts
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y -= 28 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) floatingTexts.splice(i, 1);
+    }
+  }
+
+  function draw() {
+    ctx.save();
+    if (state.shake > 0) {
+      const sx = (Math.random() - 0.5) * state.shake;
+      const sy = (Math.random() - 0.5) * state.shake;
+      ctx.translate(sx, sy);
+    }
+
+    const bg = state.night ? "#181a24" : "#f7f7f2";
+    const fg = state.night ? "#e4e4ec" : "#3a3a40";
+    const sub = state.night ? "#4a4e69" : "#c8c8be";
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Sun / Moon
+    ctx.fillStyle = state.night ? "#f2e8cf" : "#e8d8a8";
+    ctx.beginPath();
+    ctx.arc(W - 95, 58, 18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Clouds
+    ctx.fillStyle = sub;
+    for (const c of clouds) {
+      ctx.fillRect(Math.floor(c.x), Math.floor(c.y), Math.floor(c.w), 10);
+      ctx.fillRect(Math.floor(c.x + 10), Math.floor(c.y - 6), Math.floor(c.w - 20), 6);
+    }
+
+    // Ground
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, GROUND_Y, W, 3);
+    ctx.fillStyle = sub;
+    for (let gx = -state.groundOffset; gx < W; gx += 48) {
+      ctx.fillRect(Math.floor(gx), GROUND_Y + 9, 14, 3);
+      ctx.fillRect(Math.floor(gx + 24), GROUND_Y + 18, 8, 3);
+    }
+
+    // Short Ground Obstacles
+    for (const ob of obstacles) {
+      ctx.fillStyle = state.night ? "#6c757d" : "#55555e";
+      ctx.fillRect(ob.x, ob.y, ob.w, ob.h);
+      if (ob.type === "tower") {
+        ctx.fillRect(ob.x - 3, ob.y - 6, 8, 6);
+        ctx.fillRect(ob.x + ob.w / 2 - 4, ob.y - 6, 8, 6);
+        ctx.fillRect(ob.x + ob.w - 5, ob.y - 6, 8, 6);
+      } else if (ob.type === "steeple") {
+        ctx.beginPath();
+        ctx.moveTo(ob.x - 3, ob.y);
+        ctx.lineTo(ob.x + ob.w / 2, ob.y - 16);
+        ctx.lineTo(ob.x + ob.w + 3, ob.y);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = state.night ? "#386641" : "#4a6b48";
+        ctx.fillRect(ob.x - 4, ob.y + 8, ob.w + 8, 12);
+        ctx.fillRect(ob.x, ob.y, ob.w, 10);
+      }
+    }
+
+    // Cows & Villagers
+    for (const t of targets) {
+      if (t.type === "cow") {
+        ctx.fillStyle = state.night ? "#f4f4f0" : "#ffffff";
+        ctx.fillRect(t.x, t.y + 4, 22, 12);
+        ctx.fillStyle = "#222226";
+        ctx.fillRect(t.x + 5, t.y + 6, 6, 5);
+        ctx.fillRect(t.x + 14, t.y + 9, 5, 4);
+        ctx.fillStyle = "#d8cfc0";
+        ctx.fillRect(t.dir === 1 ? t.x + 20 : t.x - 4, t.y + 2, 6, 7);
+        ctx.fillRect(t.x + 3, t.y + 15, 3, 3);
+        ctx.fillRect(t.x + 16, t.y + 15, 3, 3);
+      } else {
+        ctx.fillStyle = "#4a7c59";
+        ctx.fillRect(t.x + 2, t.y + 7, 10, 10);
+        ctx.fillStyle = "#f2c6a0";
+        ctx.fillRect(t.x + 3, t.y, 8, 7);
+      }
+    }
+
+    // Enemies & HP Bars
+    for (const en of enemies) {
+      if (en.type === "knight") {
+        ctx.fillStyle = "#8d99ae";
+        ctx.fillRect(en.x + 4, en.y + 4, 14, 18);
+        ctx.fillStyle = "#d90429";
+        ctx.fillRect(en.x, en.y + 8, 7, 12);
+      } else if (en.type === "archer") {
+        ctx.fillStyle = "#386641";
+        ctx.fillRect(en.x + 3, en.y + 6, 12, 16);
+        ctx.fillStyle = "#f2c6a0";
+        ctx.fillRect(en.x + 5, en.y, 8, 6);
+      } else if (en.type === "wizard") {
+        ctx.fillStyle = "#5a189a";
+        ctx.fillRect(en.x + 2, en.y + 6, 16, 20);
+        ctx.beginPath();
+        ctx.moveTo(en.x, en.y + 6);
+        ctx.lineTo(en.x + 10, en.y - 8);
+        ctx.lineTo(en.x + 20, en.y + 6);
+        ctx.fill();
+      } else if (en.type === "ballista") {
+        ctx.fillStyle = "#7f4f24";
+        ctx.fillRect(en.x, en.y + 10, 36, 10);
+        ctx.fillStyle = "#495057";
+        ctx.fillRect(en.x + 6, en.y + 2, 24, 8);
+      } else if (en.type === "wyvern") {
+        ctx.fillStyle = "#9b2226";
+        ctx.fillRect(en.x + 6, en.y + 6, 26, 12);
+        const flap = Math.sin(en.bobPhase * 2) * 8;
+        ctx.fillRect(en.x + 12, en.y + 2 + flap, 14, 6);
+      }
+
+      if (en.hp < en.maxHp) {
+        const ratio = Math.max(0, en.hp / en.maxHp);
+        ctx.fillStyle = "#222";
+        ctx.fillRect(en.x, en.y - 10, en.w, 4);
+        ctx.fillStyle = "#ff4433";
+        ctx.fillRect(en.x, en.y - 10, en.w * ratio, 4);
+      }
+    }
+
+    // Projectiles
+    for (const p of projectiles) {
+      if (p.type === "arrow") {
+        ctx.fillStyle = fg;
+        ctx.fillRect(p.x - 4, p.y - 2, 8, 4);
+      } else if (p.type === "orb") {
+        ctx.fillStyle = "#c77dff";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = "#6c757d";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Dragon
+    drawDragon();
+
+    // Particles
+    for (const pt of particles) {
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(Math.floor(pt.x), Math.floor(pt.y), pt.size, pt.size);
+    }
+
+    // Floating Score Texts
+    ctx.font = "bold 13px 'Courier New', monospace";
+    for (const ft of floatingTexts) {
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, Math.floor(ft.x), Math.floor(ft.y));
+    }
+
+    // Top Canvas HUD
+    ctx.fillStyle = fg;
+    ctx.font = "bold 16px 'Courier New', monospace";
+    const hiStr = `HI ${String(state.highScore).padStart(5, "0")}`;
+    const scStr = `${String(Math.floor(state.score)).padStart(5, "0")}`;
+    ctx.fillText(`${hiStr}   ${scStr}`, W - 210, 26);
+
+    if (state.combo > 1) {
+      ctx.fillStyle = "#ff7722";
+      ctx.fillText(`COMBO x${state.combo}`, 18, 26);
+    }
+
+    if (state.mode === "PLAYING") {
+      if (state.phase === "SCROLL") {
+        const prog = Math.min(1, state.stageDistance / state.stageTargetDistance);
+        ctx.fillStyle = sub;
+        ctx.fillRect(W / 2 - 90, 14, 180, 10);
+        ctx.fillStyle = "#e63946";
+        ctx.fillRect(W / 2 - 90, 14, 180 * prog, 10);
+      } else if (state.phase === "SHOWDOWN") {
+        ctx.fillStyle = "#ff4433";
+        ctx.fillText(`FOES LEFT: ${enemies.length}`, W / 2 - 65, 26);
+      }
+    }
+
+    if (state.bannerTimer > 0 && state.mode === "PLAYING") {
+      ctx.fillStyle = "rgba(20, 20, 26, 0.82)";
+      ctx.fillRect(W / 2 - 210, 56, 420, 32);
+      ctx.fillStyle = "#ffd166";
+      ctx.font = "bold 15px 'Courier New', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(state.bannerText, W / 2, 77);
+      ctx.textAlign = "left";
+    }
+
+    if (state.mode === "TITLE" || state.mode === "GAMEOVER") {
+      ctx.fillStyle = "rgba(20, 20, 26, 0.82)";
+      ctx.fillRect(W / 2 - 230, H / 2 - 65, 460, 130);
+      ctx.strokeStyle = "#ff9933";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(W / 2 - 230, H / 2 - 65, 460, 130);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ff9933";
+      ctx.font = "bold 24px 'Courier New', monospace";
+      ctx.fillText(
+        state.mode === "TITLE" ? "DRAGON ROASTER II" : "DRAGON DOWN!",
+        W / 2,
+        H / 2 - 24
+      );
+
+      ctx.fillStyle = "#f4f4f0";
+      ctx.font = "14px 'Courier New', monospace";
+      ctx.fillText(
+        state.mode === "TITLE"
+          ? "Press SPACE or TAP to Fly & Roast!"
+          : `Final Score: ${Math.floor(state.score)}  |  Stage ${state.stage}`,
+        W / 2,
+        H / 2 + 8
+      );
+      ctx.fillStyle = "#ffd166";
+      ctx.fillText("Press SPACE or TAP to Play Again", W / 2, H / 2 + 36);
+      ctx.textAlign = "left";
+    }
+
+    ctx.restore();
+  }
+
+  function drawDragon() {
+    ctx.save();
+    const cx = dragon.x + dragon.w / 2;
+    const cy = dragon.y + dragon.h / 2;
+    ctx.translate(cx, cy);
+    ctx.scale(dragon.facing, 1);
+    ctx.translate(-dragon.w / 2, -dragon.h / 2);
+
+    ctx.fillStyle = "#2b9348";
+    ctx.fillRect(12, 10, 30, 14);
+    ctx.fillStyle = "#ffd166";
+    ctx.fillRect(16, 20, 22, 4);
+    ctx.fillStyle = "#2b9348";
+    ctx.fillRect(0, 12, 12, 6);
+    ctx.fillStyle = "#e63946";
+    ctx.fillRect(-4, 10, 5, 5);
+    ctx.fillStyle = "#2b9348";
+    ctx.fillRect(38, 4, 18, 13);
+    ctx.fillStyle = "#f4f4f0";
+    ctx.fillRect(38, 0, 4, 4);
+    ctx.fillRect(44, 0, 4, 4);
+    ctx.fillStyle = "#ffbe0b";
+    ctx.fillRect(49, 7, 3, 3);
+    ctx.fillStyle = "#1b4332";
+    ctx.fillRect(42, keys.fire ? 18 : 15, 14, 4);
+
+    const wingOffset = Math.sin(dragon.wingTimer) * 9;
+    ctx.fillStyle = "#55a630";
+    ctx.fillRect(18, 4 + Math.min(0, wingOffset), 14, 10 + Math.abs(wingOffset) * 0.4);
+
+    ctx.restore();
+  }
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  initClouds();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
