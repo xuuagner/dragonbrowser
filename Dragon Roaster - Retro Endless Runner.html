@@ -1,0 +1,1550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dragon Roaster — Retro Endless Runner</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #f7f7f7;
+            color: #535353;
+            font-family: 'Press Start 2P', monospace;
+            overflow: hidden;
+            transition: background-color 0.8s ease, color 0.8s ease;
+        }
+        body.night-mode {
+            background-color: #18181b;
+            color: #d4d4d8;
+        }
+        #game-wrapper {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        canvas {
+            display: block;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            width: 100%;
+            height: 100%;
+        }
+        .retro-btn {
+            font-family: 'Press Start 2P', monospace;
+            border: 3px solid currentColor;
+            background: transparent;
+            cursor: pointer;
+            transition: transform 0.1s ease, background-color 0.15s ease;
+        }
+        .retro-btn:active {
+            transform: scale(0.95);
+        }
+        /* Mobile touch controls */
+        .touch-pad {
+            position: fixed;
+            bottom: 20px;
+            z-index: 30;
+            display: flex;
+            gap: 12px;
+        }
+        .touch-btn {
+            width: 64px;
+            height: 64px;
+            border-radius: 14px;
+            border: 3px solid rgba(83, 83, 83, 0.55);
+            background: rgba(247, 247, 247, 0.65);
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            color: #535353;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+        }
+        body.night-mode .touch-btn {
+            border-color: rgba(212, 212, 216, 0.45);
+            background: rgba(24, 24, 27, 0.65);
+            color: #d4d4d8;
+        }
+        .touch-btn.active-touch {
+            transform: scale(0.92);
+            border-color: #f97316;
+            color: #f97316;
+        }
+        .fire-touch-btn {
+            width: 84px;
+            height: 84px;
+            border-radius: 50%;
+            border-color: rgba(234, 88, 12, 0.75);
+            color: #ea580c;
+            font-size: 12px;
+        }
+        @media (min-width: 900px) and (pointer: fine) {
+            .mobile-only-controls {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="game-wrapper">
+        <!-- Top HUD Bar -->
+        <div class="fixed top-0 left-0 right-0 z-20 flex flex-wrap items-center justify-between px-4 py-3 md:px-8 md:py-5 pointer-events-none">
+            <!-- Left: Flame Heat Meter & Combo -->
+            <div class="flex flex-col gap-2 pointer-events-auto">
+                <div class="flex items-center gap-2 text-[10px] md:text-xs">
+                    <span>FLAME</span>
+                    <div id="heat-bar-container" class="w-28 md:w-36 h-4 border-2 border-current p-0.5 rounded-sm relative overflow-hidden">
+                        <div id="heat-bar-fill" class="h-full bg-orange-500 transition-all duration-75" style="width: 100%;"></div>
+                    </div>
+                    <span id="overheat-tag" class="hidden text-[9px] text-red-500 animate-pulse">COOLING!</span>
+                </div>
+                <div class="flex items-center gap-3 text-[10px] md:text-xs opacity-85">
+                    <span id="combo-display" class="hidden text-orange-500">COMBO x1</span>
+                </div>
+            </div>
+
+            <!-- Right: Sound Toggle & Scoreboard -->
+            <div class="flex items-center gap-4 md:gap-6 pointer-events-auto">
+                <button id="mute-btn" class="retro-btn px-2.5 py-1.5 text-[10px] md:text-xs rounded" title="Toggle Sound (M)">
+                    SFX: ON
+                </button>
+                <div class="flex items-center gap-3 md:gap-5 text-xs md:text-base tracking-wider">
+                    <span class="opacity-60">HI <span id="hi-score">00000</span></span>
+                    <span id="current-score">00000</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Game Canvas -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Start Overlay -->
+        <div id="start-overlay" class="fixed inset-0 z-10 flex flex-col items-center justify-center px-4 text-center pointer-events-none">
+            <div class="mt-24 md:mt-32 flex flex-col items-center gap-4 pointer-events-auto bg-[#f7f7f7]/80 dark:bg-zinc-900/80 px-6 py-5 rounded-xl backdrop-blur-[2px]">
+                <h1 class="text-lg md:text-2xl tracking-widest">DRAGON ROASTER</h1>
+                <p class="text-[10px] md:text-xs leading-relaxed max-w-md opacity-80">
+                    ROAST COWS &amp; VILLAGERS BELOW.<br>
+                    DODGE TOWERS, ARROWS &amp; BOULDERS!
+                </p>
+                <div class="flex flex-wrap justify-center gap-3 text-[9px] md:text-[10px] opacity-75 my-1">
+                    <span>[W/S or ↑/↓] ALTITUDE</span>
+                    <span>•</span>
+                    <span>[SPACE / HOLD CLICK] FIRE BREATH</span>
+                </div>
+                <button id="start-btn" class="retro-btn px-6 py-3 text-xs md:text-sm rounded-lg hover:bg-orange-500 hover:text-white hover:border-orange-500">
+                    PRESS SPACE OR TAP TO FLY
+                </button>
+            </div>
+        </div>
+
+        <!-- Game Over Overlay -->
+        <div id="gameover-overlay" class="hidden fixed inset-0 z-20 flex flex-col items-center justify-center px-4 text-center bg-black/15 backdrop-blur-[2px]">
+            <div class="border-4 border-current bg-[#f7f7f7] text-[#535353] px-6 py-6 md:px-10 md:py-8 rounded-xl shadow-xl max-w-md w-full flex flex-col items-center gap-5" id="gameover-card">
+                <h2 class="text-lg md:text-2xl tracking-[0.2em]">G A M E &nbsp; O V E R</h2>
+                <p id="death-reason" class="text-[10px] text-orange-600 uppercase">CRASHED INTO A CASTLE TOWER!</p>
+
+                <div class="w-full border-t-2 border-b-2 border-current/20 py-4 flex flex-col gap-3 text-[10px] md:text-xs">
+                    <div class="flex justify-between">
+                        <span>FINAL SCORE</span>
+                        <span id="final-score" class="font-bold">00000</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>COWS ROASTED</span>
+                        <span id="stat-cows">0</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>VILLAGERS SCORCHED</span>
+                        <span id="stat-villagers">0</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>MAX COMBO</span>
+                        <span id="stat-combo">x1</span>
+                    </div>
+                </div>
+
+                <button id="restart-btn" class="retro-btn px-6 py-3.5 text-xs md:text-sm rounded-lg flex items-center gap-3 hover:bg-orange-500 hover:text-white hover:border-orange-500">
+                    <span>↻</span>
+                    <span>PLAY AGAIN</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Mobile On-Screen Controls -->
+        <div class="mobile-only-controls touch-pad left-4">
+            <button id="btn-up" class="touch-btn" aria-label="Fly Up">▲</button>
+            <button id="btn-down" class="touch-btn" aria-label="Swoop Down">▼</button>
+        </div>
+        <div class="mobile-only-controls touch-pad right-4">
+            <button id="btn-fire" class="touch-btn fire-touch-btn" aria-label="Breathe Fire">FIRE</button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * RETRO 8-BIT WEB AUDIO SYNTHESIZER
+         * Generates all sound effects procedurally without external audio assets.
+         * ============================================================================
+         */
+        class RetroAudio {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.lastFireNoiseTime = 0;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+
+            playFlap() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(140, now);
+                osc.frequency.exponentialRampToValueAtTime(75, now + 0.09);
+
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            }
+
+            playFireBreath() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                if (now - this.lastFireNoiseTime < 0.065) return;
+                this.lastFireNoiseTime = now;
+
+                // White noise burst filtered for flame roar
+                const bufferSize = this.ctx.sampleRate * 0.09;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(280 + Math.random() * 140, now);
+                filter.Q.value = 1.4;
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.11, now);
+                gain.gain.exponentialRampToValueAtTime(0.005, now + 0.09);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+
+            playRoast(isCow = true) {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+
+                // Retro two-tone arcade ding + sizzle
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'square';
+                const baseFreq = isCow ? 523.25 : 659.25; // C5 or E5
+                osc.frequency.setValueAtTime(baseFreq, now);
+                osc.frequency.setValueAtTime(baseFreq * 1.5, now + 0.055);
+
+                gain.gain.setValueAtTime(0.09, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.16);
+            }
+
+            playMilestone() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const notes = [587.33, 880]; // D5 -> A5 (classic Chrome Dino chime!)
+                notes.forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+                    gain.gain.setValueAtTime(0.09, now + idx * 0.09);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.18);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + idx * 0.09);
+                    osc.stop(now + idx * 0.09 + 0.18);
+                });
+            }
+
+            playCrash() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(160, now);
+                osc.frequency.exponentialRampToValueAtTime(38, now + 0.35);
+
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.35);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * PIXEL ART SPRITE MATRICES & RENDERER
+         * Crisp pixel grids drawn at configurable pixel scales for authentic retro look.
+         * ============================================================================
+         */
+        const SPRITES = {
+            // Dragon Frame 1 (Wings Up) - 24x16 grid
+            dragonUp: [
+                ".......WW...............",
+                "......WWWW..............",
+                ".....WWWWWW.............",
+                "....WWWWWWWW.......HHH..",
+                "....WWWWWWWW......HHHHH.",
+                ".....WWWWWWW.....HHHEHHH",
+                "......WWWWWW.....HHHHHHH",
+                "TTTTTTTTBBBBBBBBHHHHHHHH",
+                ".TTTTTTBBBBBBBBBBHHHH...",
+                "..TTTTBBBBBBBBBBBB......",
+                "......BBBBBBBBBBBB......",
+                ".......BB..BB..BB.......",
+                "......LL...LL...........",
+                ".....LLL..LLL..........."
+            ],
+            // Dragon Frame 2 (Wings Down) - 24x16 grid
+            dragonDown: [
+                "........................",
+                "........................",
+                "........................",
+                "...................HHH..",
+                "..................HHHHH.",
+                ".................HHHEHHH",
+                ".................HHHHHHH",
+                "TTTTTTTTBBBBBBBBHHHHHHHH",
+                ".TTTTTTBBBBBBBBBBHHHH...",
+                "..TTTTBBBBBBBBBBBB......",
+                ".....WWWWWWWWBBBBB......",
+                "....WWWWWWWW.BB.........",
+                "...WWWWWWWW.LL..........",
+                "....WWWWWW.LLL.........."
+            ],
+            // Cow Grazing (16x11)
+            cow1: [
+                "............HH..",
+                "...........HHHH.",
+                "..BBBBBBBBHHHHHH",
+                ".BBBBBBBBBBHHHH.",
+                "BBBBWWBBBBBB....",
+                "BBBWWWWBBBBB....",
+                "BBBBWWBBBBBB....",
+                ".BBBBBBBBBB.....",
+                "..LL....LL......",
+                "..LL....LL......",
+                "..LL....LL......"
+            ],
+            cow2: [
+                "............HH..",
+                "...........HHHH.",
+                "..BBBBBBBBHHHHHH",
+                ".BBBBBBBBBBHHHH.",
+                "BBBBWWBBBBBB....",
+                "BBBWWWWBBBBB....",
+                "BBBBWWBBBBBB....",
+                ".BBBBBBBBBB.....",
+                ".LL......LL.....",
+                "LL........LL....",
+                "LL........LL...."
+            ],
+            // Villager Running Frame 1 (10x14)
+            villager1: [
+                "...HHHH...",
+                "..HHHHHH..",
+                "..HHEEHH..",
+                "...HHHH...",
+                "..BBBBBB..",
+                ".BBBBBBBB.",
+                "AA.BBBB.AA",
+                "...BBBB...",
+                "...BBBB...",
+                "..LL..LL..",
+                ".LL....LL.",
+                "LL......LL"
+            ],
+            // Villager Running Frame 2 (10x14)
+            villager2: [
+                "...HHHH...",
+                "..HHHHHH..",
+                "..HHEEHH..",
+                "...HHHH...",
+                "AA.BBBB.AA",
+                ".BBBBBBBB.",
+                "...BBBB...",
+                "...BBBB...",
+                "...BBBB...",
+                "...LLLL...",
+                "..LL..LL..",
+                "..LL..LL.."
+            ],
+            // Bird Flap 1 (12x8)
+            bird1: [
+                "....WW......",
+                "...WWWW.....",
+                "..WWWWWW....",
+                "BBBBBBBBBBHH",
+                ".BBBBBBBBHHH",
+                "...BBBB....."
+            ],
+            // Bird Flap 2 (12x8)
+            bird2: [
+                "............",
+                "............",
+                "BBBBBBBBBBHH",
+                ".BBBBBBBBHHH",
+                "..WWWWWW....",
+                "...WWWW....."
+            ]
+        };
+
+        function drawPixelMatrix(ctx, matrix, x, y, scale, palette, flipX = false) {
+            const rows = matrix.length;
+            const cols = matrix[0].length;
+            for (let r = 0; r < rows; r++) {
+                const rowStr = matrix[r];
+                for (let c = 0; c < cols; c++) {
+                    const ch = rowStr[c];
+                    if (ch === '.' || !palette[ch]) continue;
+                    ctx.fillStyle = palette[ch];
+                    const drawC = flipX ? (cols - 1 - c) : c;
+                    ctx.fillRect(
+                        Math.round(x + drawC * scale),
+                        Math.round(y + r * scale),
+                        Math.ceil(scale),
+                        Math.ceil(scale)
+                    );
+                }
+            }
+        }
+
+        /**
+         * ============================================================================
+         * MAIN GAME CONTROLLER
+         * ============================================================================
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const audio = new RetroAudio();
+
+        // UI Elements
+        const startOverlay = document.getElementById('start-overlay');
+        const gameoverOverlay = document.getElementById('gameover-overlay');
+        const gameoverCard = document.getElementById('gameover-card');
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+        const muteBtn = document.getElementById('mute-btn');
+        const currentScoreEl = document.getElementById('current-score');
+        const hiScoreEl = document.getElementById('hi-score');
+        const heatBarFill = document.getElementById('heat-bar-fill');
+        const overheatTag = document.getElementById('overheat-tag');
+        const comboDisplay = document.getElementById('combo-display');
+        const deathReasonEl = document.getElementById('death-reason');
+        const finalScoreEl = document.getElementById('final-score');
+        const statCowsEl = document.getElementById('stat-cows');
+        const statVillagersEl = document.getElementById('stat-villagers');
+        const statComboEl = document.getElementById('stat-combo');
+
+        // Game State
+        let state = 'START'; // 'START', 'PLAYING', 'GAMEOVER'
+        let width = 0;
+        let height = 0;
+        let groundY = 0;
+        let pixelScale = 3;
+
+        // Score & Progression
+        let score = 0;
+        let hiScore = parseInt(localStorage.getItem('dragonRoasterHiScore') || '0', 10);
+        let lastMilestone = 0;
+        let isNight = false;
+        let gameSpeed = 320; // pixels per second
+        let elapsedTime = 0;
+
+        // Stats
+        let cowsRoasted = 0;
+        let villagersScorched = 0;
+        let combo = 1;
+        let maxCombo = 1;
+        let comboTimer = 0;
+
+        // Screen Shake
+        let shakeTimer = 0;
+        let shakeIntensity = 0;
+
+        // Input State
+        const keys = {
+            up: false,
+            down: false,
+            fire: false
+        };
+
+        // Dragon Entity
+        const dragon = {
+            x: 90,
+            y: 120,
+            vy: 0,
+            width: 72,
+            height: 42,
+            minY: 64,
+            maxY: 220,
+            flapTimer: 0,
+            flapFrame: 0,
+            flameFuel: 100, // 0 to 100
+            overheated: false,
+            isBreathingFire: false,
+            mouthX: 0,
+            mouthY: 0
+        };
+
+        // Collections
+        let clouds = [];
+        let mountains = [];
+        let groundPebbles = [];
+        let targets = [];     // Cows & Villagers
+        let obstacles = [];   // Castle towers, steeples, giant pines
+        let airHazards = [];  // Birds, arrows, catapult boulders
+        let fireParticles = [];
+        let ashParticles = [];
+        let floatingTexts = [];
+        let groundFirePatches = [];
+
+        // Spawn timers
+        let targetSpawnTimer = 0;
+        let obstacleSpawnTimer = 1.6;
+        let airHazardSpawnTimer = 2.8;
+
+        /**
+         * Resize canvas cleanly to match device DPR & viewport
+         */
+        function resizeCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            // Responsive scaling
+            pixelScale = width < 640 ? 2.5 : 3.2;
+            groundY = Math.round(height * (width < 640 ? 0.72 : 0.78));
+
+            dragon.x = Math.max(48, Math.min(140, width * 0.14));
+            dragon.width = Math.round(24 * pixelScale);
+            dragon.height = Math.round(14 * pixelScale);
+            dragon.minY = 68;
+            dragon.maxY = Math.max(150, groundY - 125);
+
+            if (state === 'START') {
+                dragon.y = Math.round(dragon.minY + (dragon.maxY - dragon.minY) * 0.35);
+            } else {
+                dragon.y = Math.min(dragon.maxY, Math.max(dragon.minY, dragon.y));
+            }
+        }
+
+        function initBackground() {
+            clouds = [];
+            for (let i = 0; i < 6; i++) {
+                clouds.push({
+                    x: Math.random() * width,
+                    y: 65 + Math.random() * (groundY * 0.42),
+                    w: 48 + Math.random() * 44,
+                    speed: 18 + Math.random() * 20
+                });
+            }
+
+            mountains = [];
+            let mx = 0;
+            while (mx < width + 300) {
+                const mw = 120 + Math.random() * 140;
+                const mh = 45 + Math.random() * 65;
+                mountains.push({ x: mx, w: mw, h: mh, hasCastle: Math.random() > 0.65 });
+                mx += mw * 0.75;
+            }
+
+            groundPebbles = [];
+            for (let i = 0; i < 45; i++) {
+                groundPebbles.push({
+                    x: Math.random() * width,
+                    y: groundY + 6 + Math.random() * 26,
+                    w: 3 + Math.floor(Math.random() * 8),
+                    h: 2 + Math.floor(Math.random() * 2)
+                });
+            }
+        }
+
+        function formatScore(num) {
+            return Math.floor(num).toString().padStart(5, '0');
+        }
+
+        function updateHUD() {
+            hiScoreEl.textContent = formatScore(hiScore);
+            currentScoreEl.textContent = formatScore(score);
+
+            // Flame bar
+            heatBarFill.style.width = `${Math.max(0, Math.min(100, dragon.flameFuel))}%`;
+            if (dragon.overheated) {
+                heatBarFill.className = 'h-full bg-red-600 transition-all duration-75';
+                overheatTag.classList.remove('hidden');
+            } else if (dragon.flameFuel < 30) {
+                heatBarFill.className = 'h-full bg-amber-500 transition-all duration-75';
+                overheatTag.classList.add('hidden');
+            } else {
+                heatBarFill.className = 'h-full bg-orange-500 transition-all duration-75';
+                overheatTag.classList.add('hidden');
+            }
+
+            // Combo badge
+            if (combo > 1 && state === 'PLAYING') {
+                comboDisplay.textContent = `COMBO x${combo}`;
+                comboDisplay.classList.remove('hidden');
+            } else {
+                comboDisplay.classList.add('hidden');
+            }
+        }
+
+        function setNightMode(night) {
+            isNight = night;
+            if (isNight) {
+                document.body.classList.add('night-mode');
+                gameoverCard.style.backgroundColor = '#18181b';
+                gameoverCard.style.color = '#d4d4d8';
+            } else {
+                document.body.classList.remove('night-mode');
+                gameoverCard.style.backgroundColor = '#f7f7f7';
+                gameoverCard.style.color = '#535353';
+            }
+        }
+
+        function resetGame() {
+            audio.init();
+            score = 0;
+            lastMilestone = 0;
+            setNightMode(false);
+            gameSpeed = width < 640 ? 270 : 330;
+            elapsedTime = 0;
+
+            cowsRoasted = 0;
+            villagersScorched = 0;
+            combo = 1;
+            maxCombo = 1;
+            comboTimer = 0;
+
+            dragon.y = Math.round(dragon.minY + (dragon.maxY - dragon.minY) * 0.35);
+            dragon.vy = 0;
+            dragon.flameFuel = 100;
+            dragon.overheated = false;
+            dragon.isBreathingFire = false;
+
+            targets = [];
+            obstacles = [];
+            airHazards = [];
+            fireParticles = [];
+            ashParticles = [];
+            floatingTexts = [];
+            groundFirePatches = [];
+
+            targetSpawnTimer = 0.4;
+            obstacleSpawnTimer = 1.5;
+            airHazardSpawnTimer = 2.6;
+
+            state = 'PLAYING';
+            startOverlay.classList.add('hidden');
+            gameoverOverlay.classList.add('hidden');
+            updateHUD();
+        }
+
+        function triggerGameOver(reason) {
+            if (state === 'GAMEOVER') return;
+            state = 'GAMEOVER';
+            audio.playCrash();
+            shakeTimer = 0.35;
+            shakeIntensity = 9;
+
+            if (Math.floor(score) > hiScore) {
+                hiScore = Math.floor(score);
+                localStorage.setItem('dragonRoasterHiScore', hiScore.toString());
+            }
+
+            deathReasonEl.textContent = reason;
+            finalScoreEl.textContent = formatScore(score);
+            statCowsEl.textContent = cowsRoasted;
+            statVillagersEl.textContent = villagersScorched;
+            statComboEl.textContent = `x${maxCombo}`;
+
+            updateHUD();
+            gameoverOverlay.classList.remove('hidden');
+        }
+
+        function addFloatingText(x, y, text, color = '#ea580c') {
+            floatingTexts.push({
+                x,
+                y,
+                text,
+                color,
+                life: 0.9,
+                maxLife: 0.9
+            });
+        }
+
+        /**
+         * Spawners for Targets, Ground Towers/Trees, and Aerial Hazards
+         */
+        function spawnTargetGroup() {
+            const groupSize = 1 + Math.floor(Math.random() * 3);
+            let offsetX = 0;
+            for (let i = 0; i < groupSize; i++) {
+                const isCow = Math.random() < 0.55;
+                const sc = pixelScale * 0.95;
+                const w = Math.round((isCow ? 16 : 10) * sc);
+                const h = Math.round((isCow ? 11 : 12) * sc);
+                targets.push({
+                    type: isCow ? 'cow' : 'villager',
+                    x: width + 40 + offsetX,
+                    y: groundY - h,
+                    w,
+                    h,
+                    scale: sc,
+                    animTimer: Math.random() * 0.4,
+                    frame: 0,
+                    panicSpeed: isCow ? 15 : (45 + Math.random() * 35),
+                    direction: -1, // villagers run frantically
+                    roasted: false,
+                    roastTimer: 0
+                });
+                offsetX += w + 22 + Math.random() * 36;
+            }
+        }
+
+        function spawnGroundObstacle() {
+            const types = ['tower', 'steeple', 'pine'];
+            const type = types[Math.floor(Math.random() * types.length)];
+            // Height juts up from ground, leaving clear fly-over space near top
+            const maxObstH = Math.max(95, (groundY - dragon.minY) * 0.56);
+            const minObstH = Math.max(70, (groundY - dragon.minY) * 0.38);
+            const h = Math.round(minObstH + Math.random() * (maxObstH - minObstH));
+            const w = type === 'tower' ? Math.round(38 + pixelScale * 4) :
+                      type === 'steeple' ? Math.round(32 + pixelScale * 3) :
+                      Math.round(34 + pixelScale * 4);
+
+            obstacles.push({
+                type,
+                x: width + 50,
+                y: groundY - h,
+                w,
+                h
+            });
+        }
+
+        function spawnAirHazard() {
+            const roll = Math.random();
+            if (roll < 0.45) {
+                // Flock of birds flying across upper/mid sky
+                const birdY = dragon.minY + 12 + Math.random() * (dragon.maxY - dragon.minY + 25);
+                const sc = pixelScale * 0.9;
+                airHazards.push({
+                    type: 'bird',
+                    x: width + 40,
+                    y: birdY,
+                    vx: -(gameSpeed * 1.25),
+                    vy: 0,
+                    w: Math.round(12 * sc),
+                    h: Math.round(6 * sc),
+                    scale: sc,
+                    animTimer: 0,
+                    frame: 0,
+                    burnable: true
+                });
+            } else if (roll < 0.78) {
+                // Flaming arrow shot diagonally upward from ground archers!
+                const startX = width * (0.65 + Math.random() * 0.35);
+                airHazards.push({
+                    type: 'arrow',
+                    x: startX,
+                    y: groundY - 12,
+                    vx: -(gameSpeed * 0.85 + 70),
+                    vy: -(210 + Math.random() * 90),
+                    w: 22,
+                    h: 8,
+                    burnable: true
+                });
+            } else {
+                // Catapult boulder arcing high into the sky!
+                const startX = width * (0.75 + Math.random() * 0.25);
+                airHazards.push({
+                    type: 'boulder',
+                    x: startX,
+                    y: groundY - 16,
+                    vx: -(gameSpeed * 0.75 + 50),
+                    vy: -(320 + Math.random() * 75),
+                    gravity: 230,
+                    w: 22,
+                    h: 22,
+                    burnable: false
+                });
+            }
+        }
+
+        /**
+         * Emit Dragon Flame Cone Particles downward & slightly forward
+         */
+        function emitFireBreath() {
+            dragon.mouthX = dragon.x + dragon.width * 0.88;
+            dragon.mouthY = dragon.y + dragon.height * 0.52;
+
+            const count = 4;
+            for (let i = 0; i < count; i++) {
+                const spread = (Math.random() - 0.5) * 95;
+                fireParticles.push({
+                    x: dragon.mouthX + (Math.random() - 0.5) * 6,
+                    y: dragon.mouthY + (Math.random() - 0.5) * 6,
+                    vx: 135 + spread + gameSpeed * 0.22,
+                    vy: 290 + Math.random() * 95,
+                    size: pixelScale * (1.8 + Math.random() * 2.2),
+                    life: 0.48 + Math.random() * 0.16,
+                    maxLife: 0.64
+                });
+            }
+        }
+
+        function spawnRoastBurst(x, y, isCow) {
+            // Sizzling embers & pixel steak/ash burst
+            for (let i = 0; i < 14; i++) {
+                ashParticles.push({
+                    x: x + (Math.random() - 0.5) * 18,
+                    y: y - Math.random() * 14,
+                    vx: (Math.random() - 0.5) * 140,
+                    vy: -60 - Math.random() * 140,
+                    size: pixelScale * (1 + Math.random() * 1.4),
+                    color: i % 3 === 0 ? '#f97316' : (i % 3 === 1 ? '#ef4444' : '#535353'),
+                    life: 0.55 + Math.random() * 0.35
+                });
+            }
+            groundFirePatches.push({
+                x: x - 12,
+                w: isCow ? 34 : 22,
+                life: 1.3
+            });
+        }
+
+        /**
+         * AABB Collision Helper with forgiving hitbox padding
+         */
+        function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh, pad = 5) {
+            return (
+                ax + pad < bx + bw - pad &&
+                ax + aw - pad > bx + pad &&
+                ay + pad < by + bh - pad &&
+                ay + ah - pad > by + pad
+            );
+        }
+
+        /**
+         * Main Simulation Update Step
+         */
+        function update(dt) {
+            // Background parallax always moves gently on Start screen too
+            const bgSpeed = state === 'PLAYING' ? gameSpeed : 75;
+
+            clouds.forEach(c => {
+                c.x -= c.speed * (state === 'PLAYING' ? 1.3 : 0.6) * dt;
+                if (c.x + c.w < -20) {
+                    c.x = width + 30 + Math.random() * 80;
+                    c.y = 65 + Math.random() * (groundY * 0.42);
+                }
+            });
+
+            mountains.forEach(m => {
+                m.x -= bgSpeed * 0.22 * dt;
+                if (m.x + m.w < -40) {
+                    const maxM = mountains.reduce((acc, item) => Math.max(acc, item.x + item.w), width);
+                    m.x = maxM - 20;
+                }
+            });
+
+            groundPebbles.forEach(p => {
+                p.x -= bgSpeed * dt;
+                if (p.x + p.w < 0) {
+                    p.x = width + Math.random() * 30;
+                }
+            });
+
+            // Dragon wing flap animation
+            dragon.flapTimer += dt;
+            const flapInterval = dragon.isBreathingFire ? 0.11 : 0.16;
+            if (dragon.flapTimer >= flapInterval) {
+                dragon.flapTimer = 0;
+                dragon.flapFrame = 1 - dragon.flapFrame;
+                if (state === 'PLAYING' && dragon.flapFrame === 0) {
+                    audio.playFlap();
+                }
+            }
+
+            if (state === 'START') {
+                // Idle gentle bobbing in upper sky
+                elapsedTime += dt;
+                dragon.y = Math.round(dragon.minY + (dragon.maxY - dragon.minY) * 0.35 + Math.sin(elapsedTime * 3.2) * 10);
+                return;
+            }
+
+            if (state === 'GAMEOVER') {
+                if (shakeTimer > 0) shakeTimer -= dt;
+                return;
+            }
+
+            // ================= PLAYING STATE =================
+            elapsedTime += dt;
+            if (shakeTimer > 0) shakeTimer -= dt;
+
+            // Increase speed smoothly over time
+            gameSpeed = Math.min(680, (width < 640 ? 270 : 330) + elapsedTime * 5.2);
+
+            // Distance score
+            score += (gameSpeed * dt) * 0.035;
+
+            // Every 500 points: milestone chime & day/night invert toggle
+            const currentMilestone = Math.floor(score / 500);
+            if (currentMilestone > lastMilestone) {
+                lastMilestone = currentMilestone;
+                audio.playMilestone();
+                setNightMode(!isNight);
+            }
+
+            // Combo decay timer
+            if (combo > 1) {
+                comboTimer -= dt;
+                if (comboTimer <= 0) {
+                    combo = 1;
+                }
+            }
+
+            // Dragon Altitude Movement
+            const verticalSpeed = 285;
+            if (keys.up && !keys.down) {
+                dragon.vy = -verticalSpeed;
+            } else if (keys.down && !keys.up) {
+                dragon.vy = verticalSpeed;
+            } else {
+                // Smooth damping + subtle hover wave
+                dragon.vy *= Math.pow(0.001, dt);
+            }
+            dragon.y += dragon.vy * dt;
+            dragon.y = Math.max(dragon.minY, Math.min(dragon.maxY, dragon.y));
+
+            // Dragon Fire Breath & Heat Meter
+            if (keys.fire && !dragon.overheated && dragon.flameFuel > 0) {
+                dragon.isBreathingFire = true;
+                dragon.flameFuel -= 42 * dt; // ~2.4s continuous stream
+                emitFireBreath();
+                audio.playFireBreath();
+                if (dragon.flameFuel <= 0) {
+                    dragon.flameFuel = 0;
+                    dragon.overheated = true;
+                    dragon.isBreathingFire = false;
+                }
+            } else {
+                dragon.isBreathingFire = false;
+                const rechargeRate = dragon.overheated ? 28 : 38;
+                dragon.flameFuel = Math.min(100, dragon.flameFuel + rechargeRate * dt);
+                if (dragon.overheated && dragon.flameFuel >= 45) {
+                    dragon.overheated = false;
+                }
+            }
+
+            // Update Fire Particles & Check Ground/Target Scorching
+            for (let i = fireParticles.length - 1; i >= 0; i--) {
+                const fp = fireParticles[i];
+                fp.x += fp.vx * dt;
+                fp.y += fp.vy * dt;
+                fp.life -= dt;
+
+                // Hit ground level -> scorch patch & spread slightly
+                if (fp.y >= groundY - 4) {
+                    fp.y = groundY - 4;
+                    fp.vy = -15 * Math.random();
+                    fp.vx *= 0.85;
+                }
+
+                // Check if fire particle hits any ground target
+                for (let j = 0; j < targets.length; j++) {
+                    const t = targets[j];
+                    if (!t.roasted && rectsOverlap(fp.x - fp.size, fp.y - fp.size, fp.size * 2, fp.size * 2, t.x, t.y, t.w, t.h, 0)) {
+                        t.roasted = true;
+                        t.roastTimer = 1.2;
+
+                        const isCow = t.type === 'cow';
+                        if (isCow) cowsRoasted++;
+                        else villagersScorched++;
+
+                        const basePts = isCow ? 50 : 75;
+                        const earned = basePts * combo;
+                        score += earned;
+
+                        combo = Math.min(10, combo + 1);
+                        maxCombo = Math.max(maxCombo, combo);
+                        comboTimer = 2.8;
+
+                        audio.playRoast(isCow);
+                        spawnRoastBurst(t.x + t.w / 2, t.y + t.h / 2, isCow);
+                        addFloatingText(
+                            t.x + t.w / 2,
+                            t.y - 12,
+                            `+${earned}${combo > 2 ? ' x' + (combo - 1) : ''}`,
+                            '#f97316'
+                        );
+                    }
+                }
+
+                // Check if fire burns burnable air hazards (birds/arrows)
+                for (let k = airHazards.length - 1; k >= 0; k--) {
+                    const h = airHazards[k];
+                    if (h.burnable && rectsOverlap(fp.x - fp.size, fp.y - fp.size, fp.size * 2, fp.size * 2, h.x, h.y, h.w, h.h, 0)) {
+                        spawnRoastBurst(h.x + h.w / 2, h.y + h.h / 2, false);
+                        addFloatingText(h.x, h.y - 8, '+30', '#fb923c');
+                        score += 30;
+                        airHazards.splice(k, 1);
+                        audio.playRoast(false);
+                    }
+                }
+
+                if (fp.life <= 0) {
+                    fireParticles.splice(i, 1);
+                }
+            }
+
+            // Update Ash & Ground Fire Patches
+            for (let i = ashParticles.length - 1; i >= 0; i--) {
+                const ap = ashParticles[i];
+                ap.x += ap.vx * dt;
+                ap.y += ap.vy * dt;
+                ap.vy += 320 * dt;
+                ap.life -= dt;
+                if (ap.life <= 0) ashParticles.splice(i, 1);
+            }
+
+            for (let i = groundFirePatches.length - 1; i >= 0; i--) {
+                const gf = groundFirePatches[i];
+                gf.x -= gameSpeed * dt;
+                gf.life -= dt;
+                if (gf.life <= 0 || gf.x + gf.w < 0) groundFirePatches.splice(i, 1);
+            }
+
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                const ft = floatingTexts[i];
+                ft.y -= 38 * dt;
+                ft.life -= dt;
+                if (ft.life <= 0) floatingTexts.splice(i, 1);
+            }
+
+            // Spawn & Update Ground Targets (Cows & Villagers)
+            targetSpawnTimer -= dt;
+            if (targetSpawnTimer <= 0) {
+                spawnTargetGroup();
+                targetSpawnTimer = Math.max(0.85, 2.2 - elapsedTime * 0.015) + Math.random() * 0.9;
+            }
+
+            for (let i = targets.length - 1; i >= 0; i--) {
+                const t = targets[i];
+                if (t.roasted) {
+                    t.x -= gameSpeed * dt;
+                    t.roastTimer -= dt;
+                } else {
+                    // Villagers run faster when dragon breathes fire nearby!
+                    const panicMult = (t.type === 'villager' && dragon.isBreathingFire && Math.abs(t.x - dragon.x) < 280) ? 1.8 : 1;
+                    t.x -= (gameSpeed + t.panicSpeed * panicMult) * dt;
+                    t.animTimer += dt;
+                    if (t.animTimer >= (t.type === 'cow' ? 0.35 : 0.14)) {
+                        t.animTimer = 0;
+                        t.frame = 1 - t.frame;
+                    }
+                }
+                if (t.x + t.w < -40) {
+                    targets.splice(i, 1);
+                }
+            }
+
+            // Spawn & Update Ground Obstacles (Towers, Steeples, Giant Pines)
+            obstacleSpawnTimer -= dt;
+            if (obstacleSpawnTimer <= 0) {
+                spawnGroundObstacle();
+                obstacleSpawnTimer = Math.max(1.15, 2.5 - elapsedTime * 0.018) + Math.random() * 1.1;
+            }
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const ob = obstacles[i];
+                ob.x -= gameSpeed * dt;
+
+                // Collision with Dragon
+                if (rectsOverlap(dragon.x, dragon.y, dragon.width, dragon.height, ob.x, ob.y, ob.w, ob.h, 7)) {
+                    const label = ob.type === 'tower' ? 'CASTLE TOWER' :
+                                  ob.type === 'steeple' ? 'CHURCH STEEPLE' : 'GIANT PINE TREE';
+                    triggerGameOver(`CRASHED INTO A ${label}!`);
+                    return;
+                }
+
+                if (ob.x + ob.w < -50) {
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            // Spawn & Update Aerial Hazards (Birds, Arrows, Catapult Boulders)
+            airHazardSpawnTimer -= dt;
+            if (airHazardSpawnTimer <= 0) {
+                spawnAirHazard();
+                airHazardSpawnTimer = Math.max(1.35, 3.1 - elapsedTime * 0.02) + Math.random() * 1.3;
+            }
+
+            for (let i = airHazards.length - 1; i >= 0; i--) {
+                const h = airHazards[i];
+                h.x += h.vx * dt;
+                h.y += h.vy * dt;
+                if (h.gravity) {
+                    h.vy += h.gravity * dt;
+                }
+                if (h.type === 'bird') {
+                    h.animTimer += dt;
+                    if (h.animTimer >= 0.15) {
+                        h.animTimer = 0;
+                        h.frame = 1 - h.frame;
+                    }
+                }
+
+                if (rectsOverlap(dragon.x, dragon.y, dragon.width, dragon.height, h.x, h.y, h.w, h.h, 6)) {
+                    const label = h.type === 'bird' ? 'A FLOCK OF BIRDS' :
+                                  h.type === 'arrow' ? 'AN ARCHER\'S ARROW' : 'A CATAPULT BOULDER';
+                    triggerGameOver(`STRUCK BY ${label}!`);
+                    return;
+                }
+
+                if (h.x + h.w < -50 || h.y > groundY + 30) {
+                    airHazards.splice(i, 1);
+                }
+            }
+
+            updateHUD();
+        }
+
+        /**
+         * ============================================================================
+         * RETRO PIXEL RENDERING
+         * ============================================================================
+         */
+        function render() {
+            const fgColor = isNight ? '#d4d4d8' : '#535353';
+            const mutedColor = isNight ? '#3f3f46' : '#d4d4d4';
+            const subtleColor = isNight ? '#27272a' : '#e5e5e5';
+
+            ctx.clearRect(0, 0, width, height);
+
+            ctx.save();
+            if (shakeTimer > 0) {
+                const dx = (Math.random() - 0.5) * shakeIntensity;
+                const dy = (Math.random() - 0.5) * shakeIntensity;
+                ctx.translate(dx, dy);
+            }
+
+            // 1. Distant Mountains & Silhouette Castles
+            ctx.fillStyle = subtleColor;
+            mountains.forEach(m => {
+                ctx.beginPath();
+                ctx.moveTo(m.x, groundY);
+                ctx.lineTo(m.x + m.w * 0.5, groundY - m.h);
+                ctx.lineTo(m.x + m.w, groundY);
+                ctx.closePath();
+                ctx.fill();
+
+                if (m.hasCastle) {
+                    const cx = m.x + m.w * 0.44;
+                    const cy = groundY - m.h * 0.85 - 16;
+                    ctx.fillRect(cx, cy, 18, 22);
+                    ctx.fillRect(cx, cy - 4, 4, 4);
+                    ctx.fillRect(cx + 7, cy - 4, 4, 4);
+                    ctx.fillRect(cx + 14, cy - 4, 4, 4);
+                }
+            });
+
+            // 2. Pixel Clouds
+            ctx.fillStyle = mutedColor;
+            clouds.forEach(c => {
+                const ps = 4;
+                ctx.fillRect(c.x + ps * 2, c.y, c.w - ps * 4, ps * 2);
+                ctx.fillRect(c.x, c.y + ps * 2, c.w, ps * 2);
+                ctx.fillRect(c.x + ps, c.y + ps * 4, c.w - ps * 2, ps);
+            });
+
+            // 3. Textured Ground Line
+            ctx.fillStyle = fgColor;
+            ctx.fillRect(0, groundY, width, 3);
+            groundPebbles.forEach(p => {
+                ctx.fillRect(p.x, p.y, p.w, p.h);
+            });
+
+            // 4. Scorched Ground Fire Patches
+            groundFirePatches.forEach(gf => {
+                ctx.fillStyle = '#ea580c';
+                ctx.fillRect(gf.x, groundY - 3, gf.w, 4);
+                ctx.fillStyle = '#facc15';
+                for (let fx = gf.x + 2; fx < gf.x + gf.w - 4; fx += 8) {
+                    const fh = 4 + Math.sin(elapsedTime * 25 + fx) * 3;
+                    ctx.fillRect(fx, groundY - 3 - fh, 4, fh);
+                }
+            });
+
+            // 5. Ground Targets (Cows & Villagers or Crispy Pixel Steaks/Ashes!)
+            targets.forEach(t => {
+                if (t.roasted) {
+                    // Crispy pixel-art steak / ash pile
+                    const sc = t.scale;
+                    if (t.type === 'cow') {
+                        // Roasted pixel steak with bone
+                        ctx.fillStyle = '#7c2d12';
+                        ctx.fillRect(t.x + 2, groundY - 4 * sc, 11 * sc, 4 * sc);
+                        ctx.fillStyle = '#ea580c';
+                        ctx.fillRect(t.x + 4, groundY - 3 * sc, 7 * sc, 2 * sc);
+                        ctx.fillStyle = '#fef08a';
+                        ctx.fillRect(t.x + 12 * sc, groundY - 3 * sc, 3 * sc, 2 * sc);
+                    } else {
+                        // Crispy ash mound
+                        ctx.fillStyle = fgColor;
+                        ctx.fillRect(t.x, groundY - 2 * sc, 9 * sc, 2 * sc);
+                        ctx.fillRect(t.x + 2 * sc, groundY - 4 * sc, 5 * sc, 2 * sc);
+                    }
+                } else {
+                    const palette = {
+                        B: fgColor,
+                        H: fgColor,
+                        L: fgColor,
+                        W: isNight ? '#18181b' : '#f7f7f7',
+                        E: '#ef4444',
+                        A: fgColor
+                    };
+                    const matrix = t.type === 'cow'
+                        ? (t.frame === 0 ? SPRITES.cow1 : SPRITES.cow2)
+                        : (t.frame === 0 ? SPRITES.villager1 : SPRITES.villager2);
+                    drawPixelMatrix(ctx, matrix, t.x, t.y, t.scale, palette, t.type === 'villager');
+                }
+            });
+
+            // 6. Ground Obstacles (Castle Towers, Steeples, Giant Pines)
+            obstacles.forEach(ob => {
+                ctx.fillStyle = fgColor;
+                if (ob.type === 'tower') {
+                    // Stone tower body
+                    ctx.fillRect(ob.x + 4, ob.y + 14, ob.w - 8, ob.h - 14);
+                    // Battlements (crenellations)
+                    ctx.fillRect(ob.x, ob.y + 6, ob.w, 10);
+                    const toothW = Math.floor(ob.w / 5);
+                    for (let i = 0; i < 5; i += 2) {
+                        ctx.fillRect(ob.x + i * toothW, ob.y, toothW, 6);
+                    }
+                    // Slit windows
+                    ctx.fillStyle = isNight ? '#18181b' : '#f7f7f7';
+                    ctx.fillRect(ob.x + ob.w / 2 - 2, ob.y + 24, 4, 12);
+                    ctx.fillRect(ob.x + ob.w / 2 - 2, ob.y + 46, 4, 12);
+                } else if (ob.type === 'steeple') {
+                    // Church tower + pointed spire + cross
+                    const spireH = Math.round(ob.h * 0.45);
+                    ctx.fillRect(ob.x + 4, ob.y + spireH, ob.w - 8, ob.h - spireH);
+                    // Stepped pixel pyramid spire
+                    const steps = 6;
+                    for (let s = 0; s < steps; s++) {
+                        const frac = (s + 1) / steps;
+                        const sw = Math.round((ob.w - 4) * frac);
+                        const sh = Math.ceil(spireH / steps);
+                        ctx.fillRect(ob.x + (ob.w - sw) / 2, ob.y + s * sh, sw, sh);
+                    }
+                    // Cross on top
+                    ctx.fillRect(ob.x + ob.w / 2 - 1, ob.y - 10, 3, 10);
+                    ctx.fillRect(ob.x + ob.w / 2 - 4, ob.y - 7, 9, 3);
+                } else {
+                    // Giant Layered Pixel Pine Tree
+                    const trunkW = 8;
+                    ctx.fillRect(ob.x + ob.w / 2 - trunkW / 2, ob.y + ob.h - 18, trunkW, 18);
+                    const tiers = 4;
+                    const foliageH = ob.h - 14;
+                    for (let t = 0; t < tiers; t++) {
+                        const tierTop = ob.y + (t * foliageH) / (tiers + 0.5);
+                        const tierH = foliageH / tiers + 8;
+                        const tierW = ob.w * (0.45 + (t / tiers) * 0.55);
+                        ctx.fillRect(ob.x + (ob.w - tierW) / 2, tierTop, tierW, tierH);
+                    }
+                }
+            });
+
+            // 7. Aerial Hazards (Birds, Arrows, Boulders)
+            airHazards.forEach(h => {
+                if (h.type === 'bird') {
+                    const palette = { B: fgColor, W: fgColor, H: '#f97316' };
+                    const mat = h.frame === 0 ? SPRITES.bird1 : SPRITES.bird2;
+                    drawPixelMatrix(ctx, mat, h.x, h.y, h.scale, palette, true);
+                } else if (h.type === 'arrow') {
+                    ctx.save();
+                    ctx.translate(h.x + h.w / 2, h.y + h.h / 2);
+                    const angle = Math.atan2(h.vy, h.vx);
+                    ctx.rotate(angle);
+                    ctx.fillStyle = fgColor;
+                    ctx.fillRect(-10, -1.5, 20, 3);
+                    // Arrowhead
+                    ctx.fillStyle = '#ef4444';
+                    ctx.fillRect(8, -4, 5, 8);
+                    // Fletching
+                    ctx.fillStyle = '#f97316';
+                    ctx.fillRect(-12, -3, 4, 6);
+                    ctx.restore();
+                } else {
+                    // Catapult Boulder
+                    ctx.fillStyle = fgColor;
+                    ctx.fillRect(h.x + 3, h.y, h.w - 6, h.h);
+                    ctx.fillRect(h.x, h.y + 3, h.w, h.h - 6);
+                    // Flame trail on catapult boulder
+                    ctx.fillStyle = '#f97316';
+                    ctx.fillRect(h.x + h.w - 2, h.y + 4, 6, 6);
+                    ctx.fillStyle = '#facc15';
+                    ctx.fillRect(h.x + h.w + 2, h.y + 6, 4, 4);
+                }
+            });
+
+            // 8. Dragon Flame Particles (Vibrant Retro Orange / Red / Yellow)
+            fireParticles.forEach(fp => {
+                const ratio = fp.life / fp.maxLife;
+                if (ratio > 0.65) ctx.fillStyle = '#fef08a';      // Bright yellow core
+                else if (ratio > 0.35) ctx.fillStyle = '#f97316'; // Vibrant orange
+                else ctx.fillStyle = '#dc2626';                   // Deep ember red
+
+                const s = Math.max(3, Math.round(fp.size * (0.5 + ratio * 0.6)));
+                ctx.fillRect(Math.round(fp.x - s / 2), Math.round(fp.y - s / 2), s, s);
+            });
+
+            // 9. Ash & Roast Spark Particles
+            ashParticles.forEach(ap => {
+                ctx.fillStyle = ap.color;
+                ctx.fillRect(Math.round(ap.x), Math.round(ap.y), Math.round(ap.size), Math.round(ap.size));
+            });
+
+            // 10. Player Dragon
+            const dragonPalette = {
+                B: fgColor,
+                T: fgColor,
+                W: isNight ? '#a1a1aa' : '#3f3f46',
+                H: fgColor,
+                L: fgColor,
+                E: dragon.isBreathingFire ? '#f97316' : (isNight ? '#18181b' : '#f7f7f7')
+            };
+            const dragonSprite = dragon.flapFrame === 0 ? SPRITES.dragonUp : SPRITES.dragonDown;
+            drawPixelMatrix(ctx, dragonSprite, dragon.x, dragon.y, pixelScale, dragonPalette, false);
+
+            // Horn & fiery nostrils accent on Dragon
+            ctx.fillStyle = '#ea580c';
+            ctx.fillRect(
+                Math.round(dragon.x + 18 * pixelScale),
+                Math.round(dragon.y + 2 * pixelScale),
+                Math.ceil(pixelScale * 1.5),
+                Math.ceil(pixelScale * 1.5)
+            );
+
+            // 11. Floating Retro Score Popups
+            ctx.font = `${width < 640 ? 10 : 12}px "Press Start 2P", monospace`;
+            floatingTexts.forEach(ft => {
+                ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+                ctx.fillStyle = ft.color;
+                ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+                ctx.globalAlpha = 1;
+            });
+
+            ctx.restore();
+        }
+
+        /**
+         * Main Game Loop
+         */
+        let lastTimestamp = 0;
+        function gameLoop(timestamp) {
+            if (!lastTimestamp) lastTimestamp = timestamp;
+            const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+            lastTimestamp = timestamp;
+
+            update(dt);
+            render();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        /**
+         * ============================================================================
+         * EVENT LISTENERS (Keyboard, Mouse, Touch)
+         * ============================================================================
+         */
+        window.addEventListener('resize', resizeCanvas);
+
+        window.addEventListener('keydown', (e) => {
+            if (['Space', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyS'].includes(e.code)) {
+                e.preventDefault();
+            }
+
+            if (e.code === 'KeyM') {
+                const muted = audio.toggleMute();
+                muteBtn.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
+                return;
+            }
+
+            if (state === 'START' && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW')) {
+                resetGame();
+                return;
+            }
+
+            if (state === 'GAMEOVER' && (e.code === 'Space' || e.code === 'Enter')) {
+                resetGame();
+                return;
+            }
+
+            if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
+            if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
+            if (e.code === 'Space') keys.fire = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
+            if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
+            if (e.code === 'Space') keys.fire = false;
+        });
+
+        // Mouse hold on canvas to breathe fire during play
+        canvas.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            if (state === 'START') {
+                resetGame();
+            } else if (state === 'PLAYING') {
+                keys.fire = true;
+            }
+        });
+
+        window.addEventListener('mouseup', () => {
+            keys.fire = false;
+        });
+
+        // Touch drag on canvas for smooth altitude + fire breathing on mobile
+        let activeTouchY = null;
+        canvas.addEventListener('touchstart', (e) => {
+            if (state === 'START') {
+                resetGame();
+                return;
+            }
+            if (state === 'PLAYING' && e.touches.length > 0) {
+                activeTouchY = e.touches[0].clientY;
+                keys.fire = true;
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (state === 'PLAYING' && e.touches.length > 0 && activeTouchY !== null) {
+                const currentY = e.touches[0].clientY;
+                const deltaY = currentY - activeTouchY;
+                dragon.y = Math.max(dragon.minY, Math.min(dragon.maxY, dragon.y + deltaY * 1.15));
+                activeTouchY = currentY;
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchend', () => {
+            activeTouchY = null;
+            keys.fire = false;
+        });
+
+        // Mobile Dedicated Touch Buttons
+        function bindHoldButton(btnId, keyName) {
+            const btn = document.getElementById(btnId);
+            if (!btn) return;
+            const startHold = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (state === 'START') resetGame();
+                keys[keyName] = true;
+                btn.classList.add('active-touch');
+            };
+            const endHold = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                keys[keyName] = false;
+                btn.classList.remove('active-touch');
+            };
+            btn.addEventListener('touchstart', startHold, { passive: false });
+            btn.addEventListener('touchend', endHold, { passive: false });
+            btn.addEventListener('touchcancel', endHold, { passive: false });
+            btn.addEventListener('mousedown', startHold);
+            btn.addEventListener('mouseup', endHold);
+            btn.addEventListener('mouseleave', endHold);
+        }
+
+        bindHoldButton('btn-up', 'up');
+        bindHoldButton('btn-down', 'down');
+        bindHoldButton('btn-fire', 'fire');
+
+        startBtn.addEventListener('click', resetGame);
+        restartBtn.addEventListener('click', resetGame);
+
+        muteBtn.addEventListener('click', () => {
+            audio.init();
+            const muted = audio.toggleMute();
+            muteBtn.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
+        });
+
+        // Initialize on Window Load
+        window.onload = function () {
+            resizeCanvas();
+            initBackground();
+            updateHUD();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
