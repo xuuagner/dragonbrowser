@@ -6,6 +6,10 @@ The original HTML prototypes are preserved unchanged.
 
 ## Play
 
+Play in the browser: [https://xuuagner.github.io/dragonbrowser/](https://xuuagner.github.io/dragonbrowser/)
+
+Or run locally:
+
 ```bash
 npm install
 npm run dev
@@ -28,4 +32,6 @@ npm test
 npm run build
 ```
 
-Vite is configured with `base: './'` for later GitHub Pages deploys.
+## License
+
+This project is licensed under the [MIT License](LICENSE).
