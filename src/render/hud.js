@@ -85,8 +85,17 @@ function drawTitle(ctx, game) {
   drawMenuButton(ctx, 300, 250, 360, 46, 'CAMPAIGN  —  STAGES & SHOWDOWNS', campaignSel);
   drawMenuButton(ctx, 300, 310, 360, 46, 'ENDLESS  —  CLASSIC ARCADE FLIGHT', endlessSel);
 
-  label(ctx, 'ARROWS / WASD FLY    SPACE / J FIRE    P PAUSE', 480, 400, '#d8c7a4', 8);
-  label(ctx, 'ENTER OR TAP A MODE TO BEGIN', 480, 424, '#d8c7a4', 8);
+  if (!game.compactTitleHints) {
+    ctx.fillStyle = 'rgba(8, 5, 10, 0.82)';
+    ctx.fillRect(150, 372, 660, 86);
+    ctx.strokeStyle = 'rgba(201, 161, 91, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(150, 372, 660, 86);
+
+    label(ctx, 'ARROWS / WASD FLY    SPACE / J FIRE    P PAUSE', 480, 394, '#fff6d4', 8);
+    label(ctx, 'TOUCH: DRAG / TAP TO MOVE AND FIRE', 480, 418, '#ffe7a3', 8);
+    label(ctx, 'ENTER OR TAP A MODE TO BEGIN', 480, 442, '#fff6d4', 8);
+  }
   ctx.textAlign = 'left';
 }
 

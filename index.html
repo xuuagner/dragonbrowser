@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Dragon Roaster v3 — Core Merge</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./src/styles.css" />
@@ -11,6 +11,21 @@
     <div id="app">
       <canvas id="gameCanvas" aria-label="Dragon Roaster v3 game canvas"></canvas>
       <button id="mute-btn" type="button" class="mute-btn">SFX: ON</button>
+      <div id="title-help" class="title-help" hidden>
+        <p>KEYBOARD: WASD / ARROWS · SPACE / J · P</p>
+        <p>TOUCH: DRAG / TAP TO MOVE AND FIRE</p>
+        <p>TAP CAMPAIGN OR ENDLESS TO BEGIN</p>
+      </div>
+      <div id="touch-controls" class="touch-controls" hidden>
+        <div class="touch-pad" role="group" aria-label="Flight pad">
+          <button type="button" class="touch-btn touch-up" data-control="up" aria-label="Fly up">▲</button>
+          <button type="button" class="touch-btn touch-left" data-control="left" aria-label="Fly left">◀</button>
+          <button type="button" class="touch-btn touch-down" data-control="down" aria-label="Fly down">▼</button>
+          <button type="button" class="touch-btn touch-right" data-control="right" aria-label="Fly right">▶</button>
+        </div>
+        <p class="touch-hint">DRAG / TAP TO MOVE AND FIRE</p>
+        <button type="button" class="touch-fire" data-control="fire" aria-label="Fire breath">FIRE</button>
+      </div>
     </div>
     <script type="module" src="./src/main.js"></script>
   </body>

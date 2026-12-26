@@ -7,6 +7,13 @@ export class Input {
       right: false,
       fire: false,
     };
+    this.touch = {
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+      fire: false,
+    };
     this.pausePressed = false;
     this.confirmPressed = false;
     this.mutePressed = false;
@@ -32,6 +39,16 @@ export class Input {
     this.mutePressed = false;
     this.titleDelta = 0;
     return pulses;
+  }
+
+  mergedState() {
+    return {
+      up: this.state.up || this.touch.up,
+      down: this.state.down || this.touch.down,
+      left: this.state.left || this.touch.left,
+      right: this.state.right || this.touch.right,
+      fire: this.state.fire || this.touch.fire,
+    };
   }
 
   setKey(code, down) {

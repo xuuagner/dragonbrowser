@@ -2,14 +2,18 @@ import { RetroAudio } from './audio/RetroAudio.js';
 import { Game } from './game/Game.js';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from './game/constants.js';
 import { Input } from './input/Input.js';
+import { bindTouchControls, layoutTouchControls, shouldShowTouchUi } from './input/TouchControls.js';
 import { Renderer } from './render/Renderer.js';
 import { titleHitTest } from './render/hud.js';
 
 const canvas = document.getElementById('gameCanvas');
 const muteBtn = document.getElementById('mute-btn');
+const touchControls = document.getElementById('touch-controls');
+const titleHelp = document.getElementById('title-help');
 const audio = new RetroAudio();
 const renderer = new Renderer(canvas);
 const input = new Input();
+const touchBinder = bindTouchControls(touchControls, input);
 const game = new Game({
   width: LOGICAL_WIDTH,
   height: LOGICAL_HEIGHT,
@@ -43,6 +47,19 @@ function startMode(mode) {
   audio.init();
   game.viewportWidth = window.innerWidth;
   game.start(mode);
+  syncTouchUi();
+}
+
+function syncTouchUi() {
+  const touchUi = shouldShowTouchUi();
+  const show = touchUi && game.screen === 'playing' && !game.paused;
+  touchControls.hidden = !show;
+  const compactTitle = touchUi && renderer.scale < 0.62;
+  game.compactTitleHints = compactTitle;
+  titleHelp.hidden = !(compactTitle && game.screen === 'title');
+  document.body.classList.toggle('touch-ui', touchUi);
+  if (!show) touchBinder.reset();
+  if (show) layoutTouchControls(touchControls, renderer);
 }
 
 function handleTitleConfirm() {
@@ -52,6 +69,7 @@ function handleTitleConfirm() {
 window.addEventListener('resize', () => {
   renderer.resize();
   game.viewportWidth = window.innerWidth;
+  syncTouchUi();
 });
 
 window.addEventListener('keydown', (event) => {
@@ -133,6 +151,7 @@ canvas.addEventListener('pointerdown', (event) => {
 
   input.pointer.dragging = true;
   input.state.fire = true;
+  syncTouchUi();
 });
 
 canvas.addEventListener('pointermove', (event) => {
@@ -192,15 +211,23 @@ function loop(timestamp) {
     }
     if (pulses.confirm) handleTitleConfirm();
   } else if (game.screen === 'playing') {
-    if (pulses.pause) game.togglePause();
-    if (game.paused && pulses.confirm) game.returnToTitle();
+    if (pulses.pause) {
+      game.togglePause();
+      syncTouchUi();
+    }
+    if (game.paused && pulses.confirm) {
+      game.returnToTitle();
+      syncTouchUi();
+    }
   } else if (game.screen === 'gameover' && pulses.confirm) {
     startMode(game.mode === 'endless' ? 'endless' : 'campaign');
   } else if (game.screen === 'victory' && pulses.confirm) {
     game.returnToTitle();
+    syncTouchUi();
   }
 
-  game.update(dt, input.state);
+  game.update(dt, input.mergedState());
+  syncTouchUi();
   if (game.hiScore > loadHiScore()) saveHiScore(game.hiScore);
   renderer.render(game, timestamp / 1000);
   requestAnimationFrame(loop);
@@ -208,6 +235,7 @@ function loop(timestamp) {
 
 renderer.resize();
 syncMuteLabel();
+syncTouchUi();
 requestAnimationFrame(loop);
 
 window.__DRAGON_ROASTER_V3__ = {

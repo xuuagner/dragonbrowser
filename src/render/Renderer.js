@@ -1,4 +1,5 @@
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../game/constants.js';
+import { computePlayfield, drawLetterboxFrame } from './framing.js';
 import { drawHud } from './hud.js';
 import { drawWorld } from './world.js';
 
@@ -11,6 +12,7 @@ export class Renderer {
     this.offsetY = 0;
     this.cssWidth = 0;
     this.cssHeight = 0;
+    this.playfield = { x: 0, y: 0, w: 0, h: 0 };
   }
 
   resize() {
@@ -19,9 +21,16 @@ export class Renderer {
     this.cssHeight = window.innerHeight;
     this.canvas.width = Math.floor(this.cssWidth * dpr);
     this.canvas.height = Math.floor(this.cssHeight * dpr);
-    this.scale = Math.min(this.cssWidth / LOGICAL_WIDTH, this.cssHeight / LOGICAL_HEIGHT);
-    this.offsetX = (this.cssWidth - LOGICAL_WIDTH * this.scale) / 2;
-    this.offsetY = (this.cssHeight - LOGICAL_HEIGHT * this.scale) / 2;
+    const field = computePlayfield(this.cssWidth, this.cssHeight);
+    this.scale = field.scale;
+    this.offsetX = field.offsetX;
+    this.offsetY = field.offsetY;
+    this.playfield = {
+      x: field.offsetX,
+      y: field.offsetY,
+      w: field.width,
+      h: field.height,
+    };
     this.dpr = dpr;
   }
 
@@ -35,9 +44,16 @@ export class Renderer {
   render(game, time) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = '#07060a';
-    ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+    drawLetterboxFrame(ctx, this.cssWidth, this.cssHeight, game.timeOfDay);
+    if (game.screen === 'title') {
+      ctx.fillStyle = 'rgba(8, 5, 10, 0.42)';
+      ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+    }
 
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(this.offsetX, this.offsetY, this.playfield.w, this.playfield.h);
+    ctx.clip();
     ctx.setTransform(
       this.dpr * this.scale,
       0,
@@ -55,5 +71,16 @@ export class Renderer {
     drawWorld(ctx, game, time);
     ctx.restore();
     drawHud(ctx, game);
+    ctx.restore();
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    drawLetterboxFrameBorder(ctx, this.cssWidth, this.cssHeight);
   }
+}
+
+function drawLetterboxFrameBorder(ctx, cssWidth, cssHeight) {
+  const field = computePlayfield(cssWidth, cssHeight);
+  ctx.strokeStyle = '#c9a15b';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(field.offsetX - 1, field.offsetY - 1, field.width + 2, field.height + 2);
 }

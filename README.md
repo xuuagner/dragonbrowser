@@ -22,6 +22,7 @@ npm run dev
 
 - Fly: Arrow keys or WASD
 - Fire breath: Space or J (hold click / tap also works)
+- Touch: drag or tap to move and fire; on-screen pad and FIRE button on phones
 - Pause: P or Esc
 - Mute: M or the SFX button
 
